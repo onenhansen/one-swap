@@ -3666,7 +3666,7 @@ class OneSwapHelper < OpenNebulaHelper::OneHelper
                 }
             end
 
-            img_ids.append({ :id => img.id, :os => os_name })
+            img_ids.append({ :id => img.id, :os => os_name, :guest_os => guest_info ? true : false })
         end
         # All imported: a later error must not delete the images.
         created = nil
@@ -4375,6 +4375,30 @@ GUESTFISH
         end
     end
 
+    # Boot from the one disk an OS was detected on. With none, or more than
+    # one, OS/BOOT is left unset and OpenNebula uses its default boot order.
+    #
+    # @param vm_template [OpenNebula::Template] template whose DISKs were added in img_ids order
+    # @param img_ids [Array<Hash>] images from create_one_images, in disk order
+    def set_boot_disk(vm_template, img_ids)
+        os_disks = img_ids.each_index.select {|i| img_ids[i][:guest_os] }
+
+        if os_disks.length == 1
+            boot = "disk#{os_disks.first}"
+            vm_template.add_element('//VMTEMPLATE/OS', { 'BOOT' => boot })
+            puts "Boot disk set to #{boot}"
+            return
+        end
+
+        found = if os_disks.empty?
+                    'No disk has'
+                else
+                    "#{os_disks.length} disks (#{os_disks.map {|i| "disk#{i}" }.join(', ')}) have"
+                end
+        puts "Warning: #{found} a detected OS, boot disk not set. "\
+             'OpenNebula will use its default boot order; check OS/BOOT on the template.'.brown
+    end
+
     def virtio_path_configured?
         return false unless @options[:virtio_path]
 
@@ -4978,6 +5002,7 @@ GUESTFISH
             end
             vm_template.add_element('//VMTEMPLATE', { 'DISK' => img_hash })
         end
+        set_boot_disk(vm_template, img_ids)
 
         # Optimize template for Windows VMs
         if img_ids[0][:os] == 'windows'
@@ -5136,6 +5161,7 @@ GUESTFISH
             end
             vm_template.add_element('//VMTEMPLATE', { 'DISK' => img_hash })
         end
+        set_boot_disk(vm_template, img_ids)
 
         # If clone option is set, delete clean up the cloned VM
         if @options[:clone]
